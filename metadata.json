@@ -1,0 +1,6 @@
+{
+  "name": "VerbaVault",
+  "description": "Privacy-first, multi-tenant AI-powered WhatsApp Business automation SaaS platform with official Meta Cloud API integration, envelope encryption, isolated RAG knowledge bases, and privacy-bounded administration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

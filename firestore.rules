@@ -1,0 +1,428 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Security Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Privacy-bounded Platform Admin (requires verified email)
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'mansurdewan26@gmail.com' ||
+        exists(/databases/$(database)/documents/platformAdmins/$(request.auth.uid))
+      );
+    }
+
+    function isTenantOwner(tenantId) {
+      return isVerified()
+        && exists(/databases/$(database)/documents/tenants/$(tenantId))
+        && get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(d) {
+      return d.uid is string && d.uid == request.auth.uid && d.uid.size() <= 128
+        && d.email is string && d.email.size() <= 200
+        && d.tenantId is string && isValidId(d.tenantId)
+        && (!('displayName' in d) || (d.displayName is string && d.displayName.size() <= 120));
+    }
+
+    function isValidTenant(d) {
+      return d.ownerId is string && d.ownerId.size() <= 128
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.planId in ['trial', 'starter', 'professional', 'enterprise']
+        && d.status in ['active', 'trialing', 'past_due', 'canceled', 'suspended']
+        && d.retentionDays is int && d.retentionDays >= 7 && d.retentionDays <= 3650
+        && d.aiEnabled is bool
+        && (!('slug' in d) || (d.slug is string && d.slug.size() <= 80))
+        && (!('billingCycle' in d) || d.billingCycle in ['monthly', 'annual'])
+        && (!('dekEncrypted' in d) || (d.dekEncrypted is string && d.dekEncrypted.size() <= 2000))
+        && (!('dekKeyVersion' in d) || (d.dekKeyVersion is int && d.dekKeyVersion >= 1 && d.dekKeyVersion <= 100))
+        && (!('monthlyMsgCount' in d) || (d.monthlyMsgCount is int && d.monthlyMsgCount >= 0))
+        && (!('monthlyTokenCount' in d) || (d.monthlyTokenCount is int && d.monthlyTokenCount >= 0))
+        && (!('waAccountsCount' in d) || (d.waAccountsCount is int && d.waAccountsCount >= 0))
+        && (!('kbSourcesCount' in d) || (d.kbSourcesCount is int && d.kbSourcesCount >= 0))
+        && (!('onboardingComplete' in d) || d.onboardingComplete is bool);
+    }
+
+    function isValidWhatsAppAccount(d, tenantId) {
+      return d.tenantId is string && d.tenantId == tenantId
+        && d.displayPhoneNumber is string && d.displayPhoneNumber.size() >= 3 && d.displayPhoneNumber.size() <= 40
+        && d.verifiedName is string && d.verifiedName.size() >= 1 && d.verifiedName.size() <= 120
+        && d.wabaId is string && d.wabaId.size() <= 80
+        && d.phoneNumberId is string && d.phoneNumberId.size() <= 80
+        && d.mode in ['cloud_api', 'coexistence']
+        && d.status in ['connected', 'pending_verification', 'token_expiring', 'disconnected']
+        && (!('qualityRating' in d) || d.qualityRating in ['GREEN', 'YELLOW', 'RED', 'UNKNOWN'])
+        && (!('accessTokenEnc' in d) || (d.accessTokenEnc is string && d.accessTokenEnc.size() <= 4000))
+        && (!('webhookSubscribed' in d) || d.webhookSubscribed is bool)
+        && (!('tokenExpiresAt' in d) || (d.tokenExpiresAt is string && d.tokenExpiresAt.size() <= 60));
+    }
+
+    function isValidAiConfig(d, tenantId) {
+      return d.tenantId is string && d.tenantId == tenantId
+        && d.assistantName is string && d.assistantName.size() >= 1 && d.assistantName.size() <= 80
+        && d.businessIdentity is string && d.businessIdentity.size() <= 300
+        && d.tone in ['formal', 'professional', 'friendly', 'casual']
+        && (!('responseLength' in d) || d.responseLength in ['concise', 'balanced', 'detailed'])
+        && (!('preferredLanguage' in d) || (d.preferredLanguage is string && d.preferredLanguage.size() <= 40))
+        && d.provider in ['gemini', 'openai_compatible']
+        && d.modelId is string && d.modelId.size() <= 80
+        && d.autoReplyEnabled is bool
+        && (!('humanHandoverEnabled' in d) || d.humanHandoverEnabled is bool)
+        && (!('responseDelayMs' in d) || (d.responseDelayMs is int && d.responseDelayMs >= 0 && d.responseDelayMs <= 15000))
+        && (!('workingHoursEnabled' in d) || d.workingHoursEnabled is bool)
+        && (!('workingHoursTimezone' in d) || (d.workingHoursTimezone is string && d.workingHoursTimezone.size() <= 64))
+        && (!('workingHoursStart' in d) || (d.workingHoursStart is int && d.workingHoursStart >= 0 && d.workingHoursStart <= 23))
+        && (!('workingHoursEnd' in d) || (d.workingHoursEnd is int && d.workingHoursEnd >= 1 && d.workingHoursEnd <= 24))
+        && (!('restrictedTopics' in d) || (d.restrictedTopics is list && d.restrictedTopics.size() <= 30))
+        && (!('customInstructions' in d) || (d.customInstructions is string && d.customInstructions.size() <= 4000))
+        && (!('welcomeMessage' in d) || (d.welcomeMessage is string && d.welcomeMessage.size() <= 1000))
+        && (!('awayMessage' in d) || (d.awayMessage is string && d.awayMessage.size() <= 1000))
+        && (!('fallbackResponse' in d) || (d.fallbackResponse is string && d.fallbackResponse.size() <= 1000));
+    }
+
+    function isValidConversation(d, tenantId) {
+      return d.tenantId is string && d.tenantId == tenantId
+        && d.contactName is string && d.contactName.size() >= 1 && d.contactName.size() <= 120
+        && d.status in ['open', 'pending', 'resolved']
+        && d.aiMode in ['active', 'paused']
+        && d.urgency in ['low', 'normal', 'high']
+        && (!('contactId' in d) || (d.contactId is string && d.contactId.size() <= 128))
+        && (!('contactPhoneMasked' in d) || (d.contactPhoneMasked is string && d.contactPhoneMasked.size() <= 40))
+        && (!('waAccountId' in d) || (d.waAccountId is string && d.waAccountId.size() <= 128))
+        && (!('assignedTo' in d) || (d.assignedTo is string && d.assignedTo.size() <= 120))
+        && (!('labels' in d) || (d.labels is list && d.labels.size() <= 10))
+        && (!('intent' in d) || (d.intent is string && d.intent.size() <= 60))
+        && (!('lastMessagePreview' in d) || (d.lastMessagePreview is string && d.lastMessagePreview.size() <= 240))
+        && (!('unreadCount' in d) || (d.unreadCount is int && d.unreadCount >= 0))
+        && (!('serviceWindowOpen' in d) || d.serviceWindowOpen is bool)
+        && (!('freeEntryPoint' in d) || d.freeEntryPoint is bool)
+        && (!('summary' in d) || (d.summary is string && d.summary.size() <= 1500));
+    }
+
+    function isValidMessage(d, tenantId) {
+      return d.tenantId is string && d.tenantId == tenantId
+        && d.sender in ['customer', 'ai', 'human', 'human_echo', 'system']
+        && d.direction in ['inbound', 'outbound']
+        && d.body is string && d.body.size() >= 1 && d.body.size() <= 4000
+        && d.deliveryStatus in ['received', 'queued', 'sent', 'delivered', 'read', 'failed']
+        && (!('bodyEnc' in d) || (d.bodyEnc is string && d.bodyEnc.size() <= 8000))
+        && (!('encrypted' in d) || d.encrypted is bool)
+        && (!('modelUsed' in d) || (d.modelUsed is string && d.modelUsed.size() <= 80))
+        && (!('tokensUsed' in d) || (d.tokensUsed is int && d.tokensUsed >= 0));
+    }
+
+    function isValidSupportGrant(d, tenantId) {
+      return d.tenantId is string && d.tenantId == tenantId
+        && d.adminUid is string && d.adminUid.size() <= 128
+        && d.ticketRef is string && d.ticketRef.size() >= 2 && d.ticketRef.size() <= 64
+        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 600
+        && d.status in ['pending', 'approved', 'rejected', 'revoked', 'expired']
+        && d.durationMinutes is int && d.durationMinutes >= 15 && d.durationMinutes <= 1440
+        && (!('adminEmail' in d) || (d.adminEmail is string && d.adminEmail.size() <= 200))
+        && (!('conversationId' in d) || (d.conversationId is string && d.conversationId.size() <= 128));
+    }
+
+    function isValidAuditLog(d, tenantId) {
+      return d.tenantId is string && d.tenantId == tenantId
+        && d.actorUid is string && d.actorUid == request.auth.uid && d.actorUid.size() <= 128
+        && d.actorRole is string && d.actorRole.size() <= 40
+        && d.action is string && d.action.size() <= 100
+        && d.resource is string && d.resource.size() <= 160
+        && (!('detail' in d) || (d.detail is string && d.detail.size() <= 400));
+    }
+
+    function isValidGenericTenantDoc(d, tenantId) {
+      return d.tenantId is string && d.tenantId == tenantId;
+    }
+
+    function isValidPlan(d) {
+      return d.id is string && d.id.size() <= 40
+        && d.name is string && d.name.size() <= 80
+        && d.monthlyPriceUsd is number && d.monthlyPriceUsd >= 0
+        && d.annualPriceUsd is number && d.annualPriceUsd >= 0
+        && d.maxWaNumbers is int && d.maxWaNumbers >= 0
+        && d.maxMonthlyMessages is int && d.maxMonthlyMessages >= 0;
+    }
+
+    function isValidLead(d) {
+      return d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.email is string && d.email.size() >= 5 && d.email.size() <= 200
+        && d.message is string && d.message.size() >= 5 && d.message.size() <= 2000
+        && (!('company' in d) || (d.company is string && d.company.size() <= 120));
+    }
+
+    // --- User Private PII Split Collection ---
+    match /users/{userId}/private/{docId} {
+      allow get: if isVerified() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId;
+      allow create: if isVerified() && isValidId(userId) && isValidId(docId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().keys().hasAll(['uid', 'email', 'tenantId', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'displayName', 'tenantId', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidId(docId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'tenantId', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId;
+    }
+
+    // --- Tenants (Metadata Only for Platform Admin) ---
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && (isAdmin() || (isVerified() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && existing().ownerId == request.auth.uid);
+      allow create: if isVerified() && isValidId(tenantId)
+        && isValidTenant(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'name', 'planId', 'status', 'retentionDays', 'aiEnabled', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'ownerId', 'name', 'slug', 'planId', 'billingCycle', 'status', 'retentionDays', 'dekEncrypted', 'dekKeyVersion', 'aiEnabled', 'monthlyMsgCount', 'monthlyTokenCount', 'waAccountsCount', 'kbSourcesCount', 'onboardingComplete', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(tenantId) && isValidTenant(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['planId', 'status', 'updatedAt'])) ||
+          (isVerified() && existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'slug', 'planId', 'billingCycle', 'status', 'retentionDays',
+            'dekEncrypted', 'dekKeyVersion', 'aiEnabled', 'monthlyMsgCount',
+            'monthlyTokenCount', 'waAccountsCount', 'kbSourcesCount', 'onboardingComplete', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerified() && isValidId(tenantId) && existing().ownerId == request.auth.uid;
+
+      // Strictly Tenant-Private Subcollections (Platform Admin DENIED)
+      match /whatsappAccounts/{accountId} {
+        allow get, delete: if isValidId(tenantId) && isValidId(accountId) && isTenantOwner(tenantId);
+        allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+        allow create: if isValidId(tenantId) && isValidId(accountId) && isTenantOwner(tenantId)
+          && isValidWhatsAppAccount(incoming(), tenantId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && isValidId(accountId) && isTenantOwner(tenantId)
+          && isValidWhatsAppAccount(incoming(), tenantId)
+          && incoming().tenantId == existing().tenantId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'qualityRating', 'accessTokenEnc', 'webhookSubscribed', 'tokenExpiresAt', 'mode', 'updatedAt']);
+      }
+
+      match /aiConfig/{configId} {
+        allow get, delete: if isValidId(tenantId) && isValidId(configId) && isTenantOwner(tenantId);
+        allow create, update: if isValidId(tenantId) && isValidId(configId) && isTenantOwner(tenantId)
+          && isValidAiConfig(incoming(), tenantId)
+          && incoming().updatedAt == request.time;
+      }
+
+      match /faqs/{faqId} {
+        allow get, delete: if isValidId(tenantId) && isValidId(faqId) && isTenantOwner(tenantId);
+        allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+        allow create, update: if isValidId(tenantId) && isValidId(faqId) && isTenantOwner(tenantId)
+          && isValidGenericTenantDoc(incoming(), tenantId)
+          && incoming().question is string && incoming().question.size() <= 500
+          && incoming().answer is string && incoming().answer.size() <= 2000;
+      }
+
+      match /contacts/{contactId} {
+        allow get, delete: if isValidId(tenantId) && isValidId(contactId) && isTenantOwner(tenantId);
+        allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+        allow create, update: if isValidId(tenantId) && isValidId(contactId) && isTenantOwner(tenantId)
+          && isValidGenericTenantDoc(incoming(), tenantId)
+          && incoming().displayName is string && incoming().displayName.size() <= 120;
+      }
+
+      match /conversations/{convId} {
+        allow get, delete: if isValidId(tenantId) && isValidId(convId) && isTenantOwner(tenantId);
+        allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+        allow create: if isValidId(tenantId) && isValidId(convId) && isTenantOwner(tenantId)
+          && isValidConversation(incoming(), tenantId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && isValidId(convId) && isTenantOwner(tenantId)
+          && isValidConversation(incoming(), tenantId)
+          && incoming().tenantId == existing().tenantId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'aiMode', 'assignedTo', 'labels', 'intent', 'urgency',
+            'lastMessagePreview', 'unreadCount', 'serviceWindowOpen', 'freeEntryPoint', 'summary', 'updatedAt'
+          ]);
+
+        match /messages/{msgId} {
+          allow get, delete: if isValidId(tenantId) && isValidId(convId) && isValidId(msgId) && isTenantOwner(tenantId);
+          allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+          allow create: if isValidId(tenantId) && isValidId(convId) && isValidId(msgId) && isTenantOwner(tenantId)
+            && isValidMessage(incoming(), tenantId)
+            && incoming().createdAt == request.time;
+          allow update: if isValidId(tenantId) && isValidId(convId) && isValidId(msgId) && isTenantOwner(tenantId)
+            && isValidMessage(incoming(), tenantId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus']);
+        }
+
+        match /notes/{noteId} {
+          allow get, delete: if isValidId(tenantId) && isValidId(convId) && isValidId(noteId) && isTenantOwner(tenantId);
+          allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+          allow create: if isValidId(tenantId) && isValidId(convId) && isValidId(noteId) && isTenantOwner(tenantId)
+            && isValidGenericTenantDoc(incoming(), tenantId)
+            && incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 2000;
+        }
+      }
+
+      match /knowledgeSources/{sourceId} {
+        allow get, delete: if isValidId(tenantId) && isValidId(sourceId) && isTenantOwner(tenantId);
+        allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+        allow create, update: if isValidId(tenantId) && isValidId(sourceId) && isTenantOwner(tenantId)
+          && isValidGenericTenantDoc(incoming(), tenantId)
+          && incoming().title is string && incoming().title.size() <= 200;
+      }
+
+      match /knowledgeChunks/{chunkId} {
+        allow get, delete: if isValidId(tenantId) && isValidId(chunkId) && isTenantOwner(tenantId);
+        allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+        allow create: if isValidId(tenantId) && isValidId(chunkId) && isTenantOwner(tenantId)
+          && isValidGenericTenantDoc(incoming(), tenantId)
+          && incoming().text is string && incoming().text.size() <= 4000;
+      }
+
+      match /automationRules/{ruleId} {
+        allow get, delete: if isValidId(tenantId) && isValidId(ruleId) && isTenantOwner(tenantId);
+        allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+        allow create, update: if isValidId(tenantId) && isValidId(ruleId) && isTenantOwner(tenantId)
+          && isValidGenericTenantDoc(incoming(), tenantId)
+          && incoming().name is string && incoming().name.size() <= 120;
+      }
+
+      match /automationExecutions/{execId} {
+        allow get: if isValidId(tenantId) && isValidId(execId) && isTenantOwner(tenantId);
+        allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+        allow create: if isValidId(tenantId) && isValidId(execId) && isTenantOwner(tenantId)
+          && isValidGenericTenantDoc(incoming(), tenantId);
+      }
+
+      match /integrations/{integrationId} {
+        allow get, delete: if isValidId(tenantId) && isValidId(integrationId) && isTenantOwner(tenantId);
+        allow list: if isTenantOwner(tenantId) && existing().tenantId == tenantId;
+        allow create, update: if isValidId(tenantId) && isValidId(integrationId) && isTenantOwner(tenantId)
+          && isValidGenericTenantDoc(incoming(), tenantId);
+      }
+
+      // Operational & Billing Subcollections (metadata only, readable by Admin)
+      match /invoices/{invoiceId} {
+        allow get: if isValidId(tenantId) && isValidId(invoiceId) && (isAdmin() || isTenantOwner(tenantId));
+        allow list: if isAdmin() || (isTenantOwner(tenantId) && existing().tenantId == tenantId);
+        allow create: if isValidId(tenantId) && isValidId(invoiceId) && (isAdmin() || isTenantOwner(tenantId))
+          && isValidGenericTenantDoc(incoming(), tenantId);
+      }
+
+      match /usageLedger/{entryId} {
+        allow get: if isValidId(tenantId) && isValidId(entryId) && (isAdmin() || isTenantOwner(tenantId));
+        allow list: if isAdmin() || (isTenantOwner(tenantId) && existing().tenantId == tenantId);
+        allow create: if isValidId(tenantId) && isValidId(entryId) && isTenantOwner(tenantId)
+          && isValidGenericTenantDoc(incoming(), tenantId);
+      }
+
+      match /webhookEvents/{eventId} {
+        allow get: if isValidId(tenantId) && isValidId(eventId) && (isAdmin() || isTenantOwner(tenantId));
+        allow list: if isAdmin() || (isTenantOwner(tenantId) && existing().tenantId == tenantId);
+        allow create: if isValidId(tenantId) && isValidId(eventId) && isTenantOwner(tenantId)
+          && isValidGenericTenantDoc(incoming(), tenantId);
+      }
+
+      // Break-Glass Support Access Grants (Admin requests, ONLY Tenant Owner approves/revokes)
+      match /supportGrants/{grantId} {
+        allow get: if isValidId(tenantId) && isValidId(grantId) && (isAdmin() || isTenantOwner(tenantId));
+        allow list: if isAdmin() || (isTenantOwner(tenantId) && existing().tenantId == tenantId);
+        allow create: if isValidId(tenantId) && isValidId(grantId) && isAdmin()
+          && isValidSupportGrant(incoming(), tenantId)
+          && incoming().adminUid == request.auth.uid
+          && incoming().status == 'pending'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && isValidId(grantId) && isTenantOwner(tenantId)
+          && isValidSupportGrant(incoming(), tenantId)
+          && incoming().adminUid == existing().adminUid
+          && incoming().ticketRef == existing().ticketRef
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      }
+
+      // Append-Only Immutable Audit Logs
+      match /auditLogs/{logId} {
+        allow get: if isValidId(tenantId) && isValidId(logId) && (isAdmin() || isTenantOwner(tenantId));
+        allow list: if isAdmin() || (isTenantOwner(tenantId) && existing().tenantId == tenantId);
+        allow create: if isValidId(tenantId) && isValidId(logId)
+          && (isAdmin() || isTenantOwner(tenantId))
+          && isValidAuditLog(incoming(), tenantId)
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Platform Catalog & Operations ---
+    match /plans/{planId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(planId) && isValidPlan(incoming());
+      allow delete: if false;
+    }
+
+    match /announcements/{announcementId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isVerified() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && existing().ownerId == request.auth.uid);
+      allow create: if isVerified() && isValidId(ticketId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().subject is string && incoming().subject.size() <= 160
+        && incoming().description is string && incoming().description.size() <= 2000;
+      allow update: if isAdmin() && isValidId(ticketId);
+    }
+
+    match /contactLeads/{leadId} {
+      allow create: if isValidId(leadId) && isValidLead(incoming()) && incoming().createdAt == request.time;
+      allow get, list, update, delete: if isAdmin();
+    }
+
+    match /abuseSignals/{signalId} {
+      allow get, list, create, update, delete: if isAdmin();
+    }
+
+    match /platformAdmins/{adminUid} {
+      allow get: if isAdmin() && isValidId(adminUid);
+      allow write: if false;
+    }
+  }
+}

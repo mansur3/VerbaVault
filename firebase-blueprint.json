@@ -1,0 +1,289 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile storing PII isolated per user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "tenantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "tenantId", "createdAt", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Isolated workspace metadata record for a SaaS customer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "planId": { "type": "string", "enum": ["trial", "starter", "professional", "enterprise"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "status": { "type": "string", "enum": ["active", "trialing", "past_due", "canceled", "suspended"] },
+        "retentionDays": { "type": "integer" },
+        "dekEncrypted": { "type": "string", "maxLength": 2000 },
+        "dekKeyVersion": { "type": "integer" },
+        "aiEnabled": { "type": "boolean" },
+        "monthlyMsgCount": { "type": "integer" },
+        "monthlyTokenCount": { "type": "integer" },
+        "waAccountsCount": { "type": "integer" },
+        "kbSourcesCount": { "type": "integer" },
+        "onboardingComplete": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "planId", "status", "retentionDays", "aiEnabled", "createdAt", "updatedAt"]
+    },
+    "WhatsAppAccount": {
+      "title": "WhatsAppAccount",
+      "description": "Official Meta WhatsApp Business Account connection with encrypted access token.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "displayPhoneNumber": { "type": "string", "maxLength": 40 },
+        "verifiedName": { "type": "string", "maxLength": 120 },
+        "wabaId": { "type": "string", "maxLength": 80 },
+        "phoneNumberId": { "type": "string", "maxLength": 80 },
+        "mode": { "type": "string", "enum": ["cloud_api", "coexistence"] },
+        "status": { "type": "string", "enum": ["connected", "pending_verification", "token_expiring", "disconnected"] },
+        "qualityRating": { "type": "string", "enum": ["GREEN", "YELLOW", "RED", "UNKNOWN"] },
+        "accessTokenEnc": { "type": "string", "maxLength": 4000 },
+        "webhookSubscribed": { "type": "boolean" },
+        "tokenExpiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "displayPhoneNumber", "verifiedName", "wabaId", "phoneNumberId", "mode", "status", "createdAt", "updatedAt"]
+    },
+    "AiConfig": {
+      "title": "AiConfig",
+      "description": "Per-tenant AI assistant configuration, tone, safety rules, and working hours.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "assistantName": { "type": "string", "maxLength": 80 },
+        "businessIdentity": { "type": "string", "maxLength": 300 },
+        "tone": { "type": "string", "enum": ["formal", "professional", "friendly", "casual"] },
+        "responseLength": { "type": "string", "enum": ["concise", "balanced", "detailed"] },
+        "preferredLanguage": { "type": "string", "maxLength": 40 },
+        "provider": { "type": "string", "enum": ["gemini", "openai_compatible"] },
+        "modelId": { "type": "string", "maxLength": 80 },
+        "autoReplyEnabled": { "type": "boolean" },
+        "humanHandoverEnabled": { "type": "boolean" },
+        "responseDelayMs": { "type": "integer" },
+        "workingHoursEnabled": { "type": "boolean" },
+        "workingHoursTimezone": { "type": "string", "maxLength": 64 },
+        "workingHoursStart": { "type": "integer" },
+        "workingHoursEnd": { "type": "integer" },
+        "restrictedTopics": { "type": "array" },
+        "customInstructions": { "type": "string", "maxLength": 4000 },
+        "welcomeMessage": { "type": "string", "maxLength": 1000 },
+        "awayMessage": { "type": "string", "maxLength": 1000 },
+        "fallbackResponse": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "assistantName", "businessIdentity", "tone", "provider", "modelId", "autoReplyEnabled", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Isolated customer WhatsApp conversation thread.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "contactId": { "type": "string", "maxLength": 128 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "contactPhoneMasked": { "type": "string", "maxLength": 40 },
+        "waAccountId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["open", "pending", "resolved"] },
+        "aiMode": { "type": "string", "enum": ["active", "paused"] },
+        "assignedTo": { "type": "string", "maxLength": 120 },
+        "labels": { "type": "array" },
+        "intent": { "type": "string", "maxLength": 60 },
+        "urgency": { "type": "string", "enum": ["low", "normal", "high"] },
+        "lastMessagePreview": { "type": "string", "maxLength": 240 },
+        "unreadCount": { "type": "integer" },
+        "serviceWindowOpen": { "type": "boolean" },
+        "freeEntryPoint": { "type": "boolean" },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "contactName", "status", "aiMode", "urgency", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Encrypted message record inside a tenant conversation.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "sender": { "type": "string", "enum": ["customer", "ai", "human", "human_echo", "system"] },
+        "direction": { "type": "string", "enum": ["inbound", "outbound"] },
+        "body": { "type": "string", "maxLength": 4000 },
+        "bodyEnc": { "type": "string", "maxLength": 8000 },
+        "encrypted": { "type": "boolean" },
+        "deliveryStatus": { "type": "string", "enum": ["received", "queued", "sent", "delivered", "read", "failed"] },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "tokensUsed": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "sender", "direction", "body", "deliveryStatus", "createdAt"]
+    },
+    "SupportGrant": {
+      "title": "SupportGrant",
+      "description": "Audited, time-limited, tenant-approved break-glass support access grant.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "adminUid": { "type": "string", "maxLength": 128 },
+        "adminEmail": { "type": "string", "maxLength": 200 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "ticketRef": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 600 },
+        "durationMinutes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "revoked", "expired"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "adminUid", "ticketRef", "reason", "status", "durationMinutes", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only security and operational audit event without customer PII.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 100 },
+        "resource": { "type": "string", "maxLength": 160 },
+        "detail": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "actorUid", "actorRole", "action", "resource", "createdAt"]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "Platform subscription plan configuration editable only by platform admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 80 },
+        "audience": { "type": "string", "maxLength": 120 },
+        "monthlyPriceUsd": { "type": "number" },
+        "annualPriceUsd": { "type": "number" },
+        "maxWaNumbers": { "type": "integer" },
+        "maxMonthlyMessages": { "type": "integer" },
+        "maxMonthlyTokens": { "type": "integer" },
+        "maxKbSources": { "type": "integer" },
+        "maxWorkflows": { "type": "integer" },
+        "maxTeamMembers": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "monthlyPriceUsd", "annualPriceUsd", "maxWaNumbers", "maxMonthlyMessages"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only PII profile data."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Tenant workspace metadata. Admin may read metadata only."
+    },
+    "/tenants/{tenantId}/whatsappAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/WhatsAppAccount" },
+      "description": "Tenant-only WhatsApp Cloud API accounts with encrypted tokens."
+    },
+    "/tenants/{tenantId}/aiConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AiConfig" },
+      "description": "Tenant-only AI assistant settings."
+    },
+    "/tenants/{tenantId}/faqs/{faqId}": {
+      "schema": "object",
+      "description": "Tenant-only FAQ entries."
+    },
+    "/tenants/{tenantId}/contacts/{contactId}": {
+      "schema": "object",
+      "description": "Tenant-only CRM contacts."
+    },
+    "/tenants/{tenantId}/conversations/{convId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Tenant-only conversations (admin denied without approved supportGrant)."
+    },
+    "/tenants/{tenantId}/conversations/{convId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Tenant-only conversation messages (admin denied without approved supportGrant)."
+    },
+    "/tenants/{tenantId}/conversations/{convId}/notes/{noteId}": {
+      "schema": "object",
+      "description": "Tenant-only internal team notes."
+    },
+    "/tenants/{tenantId}/knowledgeSources/{sourceId}": {
+      "schema": "object",
+      "description": "Tenant-only RAG knowledge sources."
+    },
+    "/tenants/{tenantId}/knowledgeChunks/{chunkId}": {
+      "schema": "object",
+      "description": "Tenant-only RAG chunks and embeddings."
+    },
+    "/tenants/{tenantId}/automationRules/{ruleId}": {
+      "schema": "object",
+      "description": "Tenant-only automation rules."
+    },
+    "/tenants/{tenantId}/automationExecutions/{execId}": {
+      "schema": "object",
+      "description": "Tenant-only automation execution history."
+    },
+    "/tenants/{tenantId}/integrations/{integrationId}": {
+      "schema": "object",
+      "description": "Tenant-only external integration connectors."
+    },
+    "/tenants/{tenantId}/invoices/{invoiceId}": {
+      "schema": "object",
+      "description": "Billing invoices readable by tenant owner and platform admin."
+    },
+    "/tenants/{tenantId}/usageLedger/{entryId}": {
+      "schema": "object",
+      "description": "Metered AI/WhatsApp usage records without message text."
+    },
+    "/tenants/{tenantId}/webhookEvents/{eventId}": {
+      "schema": "object",
+      "description": "Sanitized webhook health events without message payloads."
+    },
+    "/tenants/{tenantId}/supportGrants/{grantId}": {
+      "schema": { "$ref": "#/entities/SupportGrant" },
+      "description": "Tenant-controlled break-glass support access grants."
+    },
+    "/tenants/{tenantId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only immutable audit log."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/Plan" },
+      "description": "Subscription plan catalog."
+    },
+    "/announcements/{announcementId}": {
+      "schema": "object",
+      "description": "Platform announcements."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": "object",
+      "description": "Customer support tickets."
+    },
+    "/contactLeads/{leadId}": {
+      "schema": "object",
+      "description": "Public landing contact submissions."
+    },
+    "/abuseSignals/{signalId}": {
+      "schema": "object",
+      "description": "Admin-only abuse monitoring events."
+    }
+  }
+}
